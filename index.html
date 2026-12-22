@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>دردشة ولعب</title>
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#1f6b3a">
+<meta name="theme-color" content="#008069">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#eef3ea;--card:#fff;--ink:#14281b;--main:#1f6b3a;--mine:#cdeeb5;--apple:#d8432f}
+:root{color-scheme:light dark;--bg:#efeae2;--card:#fff;--ink:#111b21;--muted:#667781;--main:#008069;--bar:#008069;--mine:#d9fdd3;--line:#d1d7db;--apple:#d8432f}
 *{box-sizing:border-box;margin:0}
 html,body{height:100%}
 body{font-family:Cairo,sans-serif;background:var(--bg);color:var(--ink)}
@@ -17,7 +17,7 @@ section{height:100dvh;display:flex;flex-direction:column;max-width:600px;margin:
 [hidden]{display:none!important}
 header{display:flex;gap:8px;align-items:center;padding:12px;background:var(--main);color:#fff}
 header b{flex:1;font-size:19px}
-input,button{font:inherit;border-radius:12px;border:1px solid #b9c9b4;padding:10px 14px;background:var(--card);color:var(--ink)}
+input,button{font:inherit;border-radius:12px;border:1px solid var(--line);padding:10px 14px;background:var(--card);color:var(--ink)}
 input{flex:1;min-width:0}
 button{background:var(--main);color:#fff;border:0}
 .play{background:var(--apple)}
@@ -27,7 +27,7 @@ button{background:var(--main);color:#fff;border:0}
 #chats,#msgs{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:6px}
 #chats button{background:var(--card);color:var(--ink);text-align:start;padding:12px 16px;flex-shrink:0}
 #chats b,#chats small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#chats small{color:#6b7a6f}
+#chats small{color:var(--muted)}
 .m{max-width:78%;padding:8px 12px;border-radius:14px;background:var(--card);align-self:flex-end;white-space:pre-wrap;overflow-wrap:anywhere}
 .m.me{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #chats button{position:relative}
@@ -38,11 +38,31 @@ button{background:var(--main);color:#fff;border:0}
 .m audio{display:block;width:220px;max-width:100%}
 .older{align-self:center;flex-shrink:0;font-size:13px}
 .m.me{align-self:flex-start;background:var(--mine)}
-.time{margin-inline-start:8px;color:#6b7a6f;font-size:11px}
-.tick{margin-inline-start:8px;color:#6b7a6f}.tick.seen{color:#1683d8;font-weight:700}
+.time{margin-inline-start:8px;color:var(--muted);font-size:11px}
+.tick{margin-inline-start:8px;color:var(--muted)}.tick.seen{color:#1683d8;font-weight:700}
 .m.score{border:2px solid var(--apple);font-weight:700}
 #game{position:fixed;inset:0;z-index:9;background:#000;display:flex;flex-direction:column}
 #game iframe{flex:1;border:0}
+header{background:var(--bar)}
+header button{background:rgba(255,255,255,.18)}
+header .play{background:var(--apple)}
+.row button{border-radius:24px}
+.row input{border-radius:24px}
+#chats{gap:0;padding:0;background:var(--card)}
+#chats button{border-radius:0;border-bottom:1px solid var(--line)}
+.badge{background:#25d366}
+.m{border-radius:10px;box-shadow:0 1px 1px rgba(0,0,0,.15)}
+@media (prefers-color-scheme:dark){
+:root{--bg:#0b141a;--card:#1f2c34;--ink:#e9edef;--muted:#8696a0;--main:#00a884;--bar:#1f2c34;--mine:#005c4b;--line:#2a3942}
+.tick.seen{color:#53bdeb}
+}
+.quote{display:block;border-inline-start:4px solid var(--main);background:rgba(128,128,128,.15);border-radius:6px;padding:4px 8px;margin-bottom:4px;font-size:12px}
+#replybar{align-items:center;background:var(--card)}
+#replytext{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m{touch-action:pan-y}
+.avatar{width:44px;height:44px;border-radius:50%;object-fit:cover;flex-shrink:0;cursor:pointer}
+#chats button{padding-inline-start:68px;min-height:64px}
+#chats .avatar{position:absolute;inset-inline-start:12px;top:10px}
 </style>
 </head>
 <body>
@@ -56,14 +76,15 @@ button{background:var(--main);color:#fff;border:0}
   <button id="forgot">نسيت كلمة السر</button>
 </section>
 <section id="home" hidden>
-  <header><b id="me"></b><button id="wipe" class="play">مسح الحساب</button><button id="logout">خروج</button></header>
+  <header><img id="myphoto" class="avatar" alt="غيّر صورتك"><input id="photofile" type="file" accept="image/*" hidden><b id="me"></b><button id="wipe" class="play">مسح الحساب</button><button id="logout">خروج</button></header>
   <div class="row"><input id="find" placeholder="اسم صاحبك" autocapitalize="off"><button id="add">ابدأ شات</button></div>
   <div id="chats"></div>
 </section>
 <section id="chat" hidden>
-  <header><button id="back">رجوع</button><b><span id="title"></span><small id="online" style="display:block;font-size:12px;font-weight:400"></small></b><button id="play" class="play">🐍 تحدي</button></header>
+  <header><button id="back">رجوع</button><img id="peerphoto" class="avatar" alt=""><b><span id="title"></span><small id="online" style="display:block;font-size:12px;font-weight:400"></small></b><button id="play" class="play">🐍 تحدي</button></header>
   <div class="row"><button id="block">حظر</button><button id="report" class="play">إبلاغ</button></div>
   <div id="msgs"></div>
+  <div id="replybar" class="row" hidden><span id="replytext" class="quote" dir="auto"></span><button id="noreply">✖</button></div>
   <div class="row"><button id="attach" title="صورة أو فيديو">📎</button><input id="file" type="file" accept="image/*,video/*" hidden><button id="mic" title="رسالة صوتية">🎤</button><button id="cancel" class="play" hidden>✖</button><input id="text" maxlength="1000" placeholder="اكتب رسالة"><button id="send">إرسال</button></div>
 </section>
 <div id="game" hidden><button id="close">ارجع للشات</button><iframe id="frame" title="Snake"></iframe></div>
@@ -137,7 +158,9 @@ function paintBadge(r) {
 
 async function enter(u) {
   me = u.uid;
-  myName = (await db.doc('users/' + me).get()).data()?.name || '؟';
+  const mine = (await db.doc('users/' + me).get()).data();
+  myName = mine?.name || '؟';
+  $('myphoto').src = avatarSrc(mine?.photo);
   $('me').textContent = myName;
   show('home'); beat();
   stopList && stopList();
@@ -158,7 +181,10 @@ async function enter(u) {
         b.append(title, preview, badge);
         row = { b, title, preview, badge, at: 0, read: 0, docs: [] };
         rows.set(d.id, row);
-        const r = row;
+        const r = row, img = document.createElement('img');
+        img.className = 'avatar'; img.alt = ''; img.src = avatarSrc();
+        b.prepend(img);
+        r.stopPhoto = db.doc('users/' + other).onSnapshot(u => { img.src = avatarSrc(u.data()?.photo); }, () => {});
         r.stop = db.collection(`chats/${d.id}/messages`).orderBy('at', 'desc').limit(20).onSnapshot(s => {
           r.docs = s.docs;
           const m = s.docs[0]?.data({ serverTimestamps: 'estimate' });
@@ -174,11 +200,11 @@ async function enter(u) {
       row.b.onclick = () => openChat(d.id, name, other);
     });
     rows.forEach((r, id) => {
-      if (!q.docs.some(d => d.id === id)) { r.stop(); r.b.remove(); rows.delete(id); }
+      if (!q.docs.some(d => d.id === id)) { r.stop(); r.stopPhoto(); r.b.remove(); rows.delete(id); }
     });
     sort();
   }, fail);
-  stopList = () => { stopQ(); rows.forEach(r => r.stop()); rows.clear(); };
+  stopList = () => { stopQ(); rows.forEach(r => { r.stop(); r.stopPhoto(); }); rows.clear(); };
 }
 
 $('add').onclick = async () => {
@@ -232,7 +258,9 @@ function openChat(id, name, other) {
   }, fail);
   let lastSeen = 0;
   paintOnline = () => $('online').textContent = Date.now() < typingUntil ? 'بيكتب دلوقتي...' : Date.now() - lastSeen < 100000 ? 'متصل دلوقتي' : '';
+  $('peerphoto').src = avatarSrc();
   const stopC = db.doc('users/' + other).onSnapshot(d => {
+    $('peerphoto').src = avatarSrc(d.data()?.photo);
     lastSeen = d.data()?.lastSeen?.toMillis() || 0; paintOnline();
   }, () => { lastSeen = 0; paintOnline(); });
   const tick = setInterval(paintOnline, 15000);
@@ -258,6 +286,13 @@ function paintMsgs() {
     el.dir = 'auto'; el.dataset.id = d.id;
     if (m.url?.startsWith(`https://res.cloudinary.com/${CLOUD}/`)) el.append(mediaEl(d.id, m));
     else el.textContent = m.text;
+    if (m.reply) {
+      const quote = document.createElement('span');
+      quote.className = 'quote'; quote.dir = 'auto';
+      quote.textContent = `${m.reply.from === me ? 'إنت' : $('title').textContent}: ${m.reply.text}`;
+      el.prepend(quote);
+    }
+    onSwipe(el, m);
     if (m.at) {
       const time = document.createElement('small'), date = m.at.toDate();
       const today = date.toDateString() === new Date().toDateString();
@@ -313,16 +348,60 @@ function beat() {
 }
 setInterval(beat, 45000);
 document.addEventListener('visibilitychange', () => { beat(); markRead(); });
-function closeChat() { stopRec(false); mediaEls.clear(); stopMsgs && stopMsgs(); stopMsgs = chatId = null; closeGame(); }
+function closeChat() { setReply(null); stopRec(false); mediaEls.clear(); stopMsgs && stopMsgs(); stopMsgs = chatId = null; closeGame(); }
 const post = (id, text, score = false, extra = {}) => db.collection(`chats/${id}/messages`)
   .add({ from: me, text, score, ...extra, at: firebase.firestore.FieldValue.serverTimestamp() })
   .catch(() => alert('الرسالة ماتبعتتش. ممكن يكون فيه حظر، أو مشكلة في الاتصال.'));
 
 function sendText() {
   const t = $('text').value.trim();
-  if (t && chatId) { post(chatId, t); $('text').value = ''; }
+  if (t && chatId) { post(chatId, t, false, replyTo ? { reply: replyTo } : {}); $('text').value = ''; setReply(null); }
 }
 $('send').onclick = sendText;
+
+// الصورة الشخصية
+const BLANK = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><rect width="44" height="44" fill="#aab5bb"/><circle cx="22" cy="17" r="8" fill="#fff"/><path d="M6 44c0-20 32-20 32 0z" fill="#fff"/></svg>');
+function avatarSrc(url) {
+  return url?.startsWith(`https://res.cloudinary.com/${CLOUD}/`) ? url.replace('/upload/', '/upload/c_fill,w_96,h_96/') : BLANK;
+}
+$('myphoto').onclick = () => $('photofile').click();
+$('photofile').onchange = async () => {
+  const file = $('photofile').files[0], uid = me;
+  $('photofile').value = '';
+  if (!file) return;
+  if (!file.type.startsWith('image/') || file.size > 10 * 1024 * 1024) return alert('اختار صورة أقل من 10 ميجا.');
+  const data = new FormData();
+  data.append('file', file);
+  data.append('upload_preset', PRESET);
+  $('myphoto').style.opacity = .4;
+  try {
+    const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUD}/image/upload`, { method: 'POST', body: data });
+    if (!res.ok) throw new Error();
+    const photo = (await res.json()).secure_url;
+    await db.doc('users/' + uid).update({ photo });
+    if (uid === me) $('myphoto').src = avatarSrc(photo);
+  } catch (e) { alert('الصورة ماتغيرتش، جرّب تاني.'); }
+  $('myphoto').style.opacity = 1;
+};
+
+// الرد: اسحب الرسالة يمين أو شمال (أو دبل كليك على الكمبيوتر)
+let replyTo = null;
+function setReply(m) {
+  replyTo = m ? { from: m.from, text: m.text.slice(0, 80) } : null;
+  $('replybar').hidden = !replyTo;
+  $('replytext').textContent = replyTo ? replyTo.text : '';
+  if (replyTo) $('text').focus();
+}
+$('noreply').onclick = () => setReply(null);
+function onSwipe(el, m) {
+  let x, y;
+  el.addEventListener('touchstart', e => { x = e.touches[0].clientX; y = e.touches[0].clientY; }, { passive: true });
+  el.addEventListener('touchend', e => {
+    const dx = e.changedTouches[0].clientX - x, dy = e.changedTouches[0].clientY - y;
+    if (Math.abs(dx) > 60 && Math.abs(dy) < 40 && !e.target.closest('audio,video')) setReply(m);
+  });
+  el.ondblclick = () => setReply(m);
+}
 
 // الصور والفيديوهات بتترفع على Cloudinary، والرسالة بيتحفظ فيها الرابط بس
 const CLOUD = 'ghvukaht', PRESET = 'chat_upload';
