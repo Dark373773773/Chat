@@ -22,7 +22,9 @@ button{background:var(--main);color:#fff;border:0}
 .form input{flex:none}
 .row{display:flex;gap:8px;padding:10px}
 #chats,#msgs{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:6px}
-#chats button{background:var(--card);color:var(--ink);text-align:start;padding:16px}
+#chats button{background:var(--card);color:var(--ink);text-align:start;padding:12px 16px;flex-shrink:0}
+#chats b,#chats small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chats small{color:#6b7a6f}
 .m{max-width:78%;padding:8px 12px;border-radius:14px;background:var(--card);align-self:flex-end;white-space:pre-wrap;overflow-wrap:anywhere}
 .m.me{align-self:flex-start;background:var(--mine)}
 .time{margin-inline-start:8px;color:#6b7a6f;font-size:11px}
@@ -119,17 +121,38 @@ async function enter(u) {
   $('me').textContent = myName;
   show('home'); beat();
   stopList && stopList();
-  stopList = db.collection('chats').where('members', 'array-contains', me).onSnapshot(q => {
-    $('chats').textContent = q.empty ? 'اكتب اسم صاحبك فوق وابدأ أول شات.' : '';
+  $('chats').textContent = '';
+  const rows = new Map(); // كل شات: الزرار وآخر رسالة
+  const sort = () => [...rows.values()].sort((a, b) => b.at - a.at).forEach(r => $('chats').append(r.b));
+  const stopQ = db.collection('chats').where('members', 'array-contains', me).onSnapshot(q => {
+    if (q.empty) $('chats').textContent = 'اكتب اسم صاحبك فوق وابدأ أول شات.';
+    else if (!rows.size) $('chats').textContent = '';
     q.forEach(d => {
-      const b = document.createElement('button');
       const other = d.data().members.find(m => m !== me) || me;
       const name = d.data().names[other];
-      b.textContent = name;
-      b.onclick = () => openChat(d.id, name, other);
-      $('chats').append(b);
+      let row = rows.get(d.id);
+      if (!row) {
+        const b = document.createElement('button'), title = document.createElement('b'), preview = document.createElement('small');
+        b.append(title, preview);
+        row = { b, title, preview, at: 0 };
+        rows.set(d.id, row);
+        const r = row;
+        r.stop = db.collection(`chats/${d.id}/messages`).orderBy('at', 'desc').limit(1).onSnapshot(s => {
+          const m = s.docs[0]?.data({ serverTimestamps: 'estimate' });
+          r.preview.textContent = m ? (m.from === me ? 'إنت: ' : '') + m.text : '';
+          r.at = m?.at?.toMillis() || 0;
+          sort();
+        }, () => {});
+      }
+      row.title.textContent = name;
+      row.b.onclick = () => openChat(d.id, name, other);
     });
+    rows.forEach((r, id) => {
+      if (!q.docs.some(d => d.id === id)) { r.stop(); r.b.remove(); rows.delete(id); }
+    });
+    sort();
   }, fail);
+  stopList = () => { stopQ(); rows.forEach(r => r.stop()); rows.clear(); };
 }
 
 $('add').onclick = async () => {
