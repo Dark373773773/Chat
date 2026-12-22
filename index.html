@@ -26,6 +26,7 @@ button{background:var(--main);color:#fff;border:0}
 #chats b,#chats small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #chats small{color:#6b7a6f}
 .m{max-width:78%;padding:8px 12px;border-radius:14px;background:var(--card);align-self:flex-end;white-space:pre-wrap;overflow-wrap:anywhere}
+.older{align-self:center;flex-shrink:0;font-size:13px}
 .m.me{align-self:flex-start;background:var(--mine)}
 .time{margin-inline-start:8px;color:#6b7a6f;font-size:11px}
 .tick{margin-inline-start:8px;color:#6b7a6f}.tick.seen{color:#1683d8;font-weight:700}
@@ -76,7 +77,7 @@ const show = id => ['auth','home','chat'].forEach(s => $(s).hidden = s !== id);
 if (!config) { document.body.textContent = 'ناقص إعدادات Firebase في الملف.'; throw new Error('no config'); }
 firebase.initializeApp(config);
 const auth = firebase.auth(), db = firebase.firestore();
-let lastSnap, otherRead = 0, marked = null, otherId, blocked = false, blockKnown = false, me, myName, chatId, stopList, stopMsgs, timer, signing = false;
+let hasOlder = false, loadOlder, lastSnap, otherRead = 0, marked = null, otherId, blocked = false, blockKnown = false, me, myName, chatId, stopList, stopMsgs, timer, signing = false;
 const fail = e => alert(e.message);
 
 $('login').onclick = () => auth.signInWithEmailAndPassword($('email').value.trim(), $('pass').value).catch(fail);
@@ -173,8 +174,20 @@ function openChat(id, name, other) {
   otherId = other; loadBlock();
   chatId = id; $('title').textContent = name; show('chat');
   lastSnap = null; otherRead = 0; marked = null; $('online').textContent = '';
-  const stopA = db.collection(`chats/${id}/messages`).orderBy('at').limitToLast(100)
-    .onSnapshot({ includeMetadataChanges: true }, q => { lastSnap = q; paintMsgs(); markRead(); }, fail);
+  let limit = 100, stopA;
+  const listen = () => {
+    stopA && stopA();
+    const asked = limit;
+    stopA = db.collection(`chats/${id}/messages`).orderBy('at').limitToLast(asked)
+      .onSnapshot({ includeMetadataChanges: true }, q => {
+        lastSnap = q;
+        hasOlder = q.size >= asked;
+        paintMsgs(); markRead();
+      }, fail);
+  };
+  loadOlder = () => { limit += 100; listen(); };
+  $('msgs').textContent = '';
+  listen();
   const stopB = db.doc('chats/' + id).onSnapshot(d => {
     otherRead = d.data()?.read?.[other]?.toMillis() || 0; paintMsgs();
   }, fail);
@@ -189,11 +202,21 @@ function openChat(id, name, other) {
 function paintMsgs() {
   if (!lastSnap) return;
   const box = $('msgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80 || !box.childElementCount;
+  // بحفظ مكان القراءة عشان الشاشة ماتنطش لما الرسايل القديمة تيجي
+  const top = box.getBoundingClientRect().top;
+  const anchor = [...box.querySelectorAll('.m')].find(e => e.getBoundingClientRect().bottom > top);
+  const offset = anchor ? anchor.getBoundingClientRect().top - top : 0;
   box.textContent = '';
+  if (hasOlder) {
+    const more = document.createElement('button');
+    more.className = 'older'; more.textContent = 'رسايل أقدم';
+    more.onclick = () => { more.disabled = true; more.textContent = 'بيحمّل...'; loadOlder(); };
+    box.append(more);
+  }
   lastSnap.forEach(d => {
     const m = d.data({ serverTimestamps: 'estimate' }), el = document.createElement('div');
     el.className = 'm' + (m.from === me ? ' me' : '') + (m.score ? ' score' : '');
-    el.dir = 'auto'; el.textContent = m.text;
+    el.dir = 'auto'; el.textContent = m.text; el.dataset.id = d.id;
     if (m.at) {
       const time = document.createElement('small'), date = m.at.toDate();
       const today = date.toDateString() === new Date().toDateString();
@@ -213,6 +236,10 @@ function paintMsgs() {
     box.append(el);
   });
   if (atEnd) box.scrollTop = box.scrollHeight;
+  else if (anchor) {
+    const same = [...box.querySelectorAll('.m')].find(e => e.dataset.id === anchor.dataset.id);
+    if (same) box.scrollTop += same.getBoundingClientRect().top - top - offset;
+  }
 }
 // أعلّم إني شفت آخر رسالة من الطرف التاني
 function markRead() {
