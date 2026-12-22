@@ -72,7 +72,7 @@ const show = id => ['auth','home','chat'].forEach(s => $(s).hidden = s !== id);
 if (!config) { document.body.textContent = 'ناقص إعدادات Firebase في الملف.'; throw new Error('no config'); }
 firebase.initializeApp(config);
 const auth = firebase.auth(), db = firebase.firestore();
-let lastSnap, otherRead = 0, marked = null, otherId, blocked = false, me, myName, chatId, stopList, stopMsgs, timer, signing = false;
+let lastSnap, otherRead = 0, marked = null, otherId, blocked = false, blockKnown = false, me, myName, chatId, stopList, stopMsgs, timer, signing = false;
 const fail = e => alert(e.message);
 
 $('login').onclick = () => auth.signInWithEmailAndPassword($('email').value.trim(), $('pass').value).catch(fail);
@@ -174,7 +174,7 @@ function paintMsgs() {
 }
 // أعلّم إني شفت آخر رسالة من الطرف التاني
 function markRead() {
-  if (!chatId || !lastSnap || blocked || document.hidden || !$('game').hidden) return;
+  if (!chatId || !lastSnap || !blockKnown || blocked || document.hidden || !$('game').hidden) return;
   const last = lastSnap.docs.filter(d => d.data().from !== me).pop();
   if (!last || last.id === marked) return;
   marked = last.id;
@@ -205,17 +205,17 @@ const blockRef = other => db.doc(`users/${me}/blocked/${other}`);
 function paintBlock() { $('block').textContent = blocked ? 'إلغاء الحظر' : 'حظر'; }
 async function loadBlock() {
   const other = otherId;
-  blocked = false; paintBlock();
+  blocked = false; blockKnown = false; paintBlock();
   try {
     const d = await blockRef(other).get();
-    if (other === otherId) { blocked = d.exists; paintBlock(); }
+    if (other === otherId) { blocked = d.exists; blockKnown = true; paintBlock(); markRead(); }
   } catch (e) { fail(e); }
 }
 $('block').onclick = async () => {
   if (!blocked && !confirm('تحظر الشخص ده؟ مش هيقدر يبعتلك رسايل.')) return;
   try {
     await (blocked ? blockRef(otherId).delete() : blockRef(otherId).set({ on: true }));
-    blocked = !blocked; paintBlock();
+    blocked = !blocked; blockKnown = true; paintBlock(); markRead();
   } catch (e) { fail(e); }
 };
 $('report').onclick = async () => {
@@ -253,7 +253,7 @@ $('wipe').onclick = async () => {
 // التحدي: اللعبة في نفس الفولدر، وبنقرا السكور لما الجولة تخلص
 $('play').onclick = () => {
   const id = chatId;
-  $('frame').src = '/Snake/snake3d.html';
+  $('frame').src = 'Snake/snake3d.html';
   $('game').hidden = false;
   clearInterval(timer);
   timer = setInterval(() => {
