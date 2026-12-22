@@ -197,12 +197,18 @@ function openChat(id, name, other) {
   chatId = id; $('title').textContent = name; show('chat');
   lastSnap = null; otherRead = 0; marked = null; $('online').textContent = '';
   let limit = 100, stopA;
+  let typingUntil = 0, typingTimer, prevTyping = null, lastMsg = null, paintOnline = () => {};
   const listen = () => {
     stopA && stopA();
     const asked = limit;
     stopA = db.collection(`chats/${id}/messages`).orderBy('at').limitToLast(asked)
       .onSnapshot({ includeMetadataChanges: true }, q => {
         lastSnap = q;
+        const newest = q.docs[q.docs.length - 1];
+        if (newest && newest.id !== lastMsg) {
+          if (lastMsg && newest.data().from !== me) { typingUntil = 0; paintOnline(); }
+          lastMsg = newest.id;
+        }
         hasOlder = q.size >= asked;
         paintMsgs(); markRead();
       }, fail);
@@ -212,14 +218,21 @@ function openChat(id, name, other) {
   listen();
   const stopB = db.doc('chats/' + id).onSnapshot(d => {
     otherRead = d.data()?.read?.[other]?.toMillis() || 0; paintMsgs();
+    const typed = d.data()?.typing?.[other]?.toMillis() || 0;
+    if (prevTyping !== null && typed && typed !== prevTyping) {
+      typingUntil = Date.now() + 4000; paintOnline();
+      clearTimeout(typingTimer);
+      typingTimer = setTimeout(() => paintOnline(), 4100);
+    }
+    prevTyping = typed;
   }, fail);
   let lastSeen = 0;
-  const paintOnline = () => $('online').textContent = Date.now() - lastSeen < 100000 ? 'متصل دلوقتي' : '';
+  paintOnline = () => $('online').textContent = Date.now() < typingUntil ? 'بيكتب دلوقتي...' : Date.now() - lastSeen < 100000 ? 'متصل دلوقتي' : '';
   const stopC = db.doc('users/' + other).onSnapshot(d => {
     lastSeen = d.data()?.lastSeen?.toMillis() || 0; paintOnline();
   }, () => { lastSeen = 0; paintOnline(); });
   const tick = setInterval(paintOnline, 15000);
-  stopMsgs = () => { stopA(); stopB(); stopC(); clearInterval(tick); };
+  stopMsgs = () => { stopA(); stopB(); stopC(); clearInterval(tick); clearTimeout(typingTimer); };
 }
 function paintMsgs() {
   if (!lastSnap) return;
@@ -304,6 +317,14 @@ function sendText() {
   if (t && chatId) { post(chatId, t); $('text').value = ''; }
 }
 $('send').onclick = sendText;
+// بعرّف الطرف التاني إني بكتب، مرة كل ثانيتين بالكتير
+let typedAt = 0;
+$('text').oninput = () => {
+  if (!chatId || !blockKnown || blocked || !$('text').value.trim() || Date.now() - typedAt < 2000) return;
+  typedAt = Date.now();
+  db.doc('chats/' + chatId)
+    .update({ ['typing.' + me]: firebase.firestore.FieldValue.serverTimestamp() }).catch(() => {});
+};
 $('text').onkeydown = e => { if (e.key === 'Enter') sendText(); };
 $('back').onclick = () => { closeChat(); show('home'); };
 
