@@ -33,6 +33,8 @@ button{background:var(--main);color:#fff;border:0}
 #chats button{position:relative}
 #chats b{padding-inline-end:44px}
 .badge{position:absolute;top:12px;inset-inline-end:12px;background:var(--apple);color:#fff;border-radius:20px;padding:0 8px;font-size:13px}
+.m img,.m video{display:block;width:220px;height:220px;max-width:100%;border-radius:10px;background:#000}
+.m img{object-fit:cover}
 .older{align-self:center;flex-shrink:0;font-size:13px}
 .m.me{align-self:flex-start;background:var(--mine)}
 .time{margin-inline-start:8px;color:#6b7a6f;font-size:11px}
@@ -61,7 +63,7 @@ button{background:var(--main);color:#fff;border:0}
   <header><button id="back">رجوع</button><b><span id="title"></span><small id="online" style="display:block;font-size:12px;font-weight:400"></small></b><button id="play" class="play">🐍 تحدي</button></header>
   <div class="row"><button id="block">حظر</button><button id="report" class="play">إبلاغ</button></div>
   <div id="msgs"></div>
-  <div class="row"><input id="text" maxlength="1000" placeholder="اكتب رسالة"><button id="send">إرسال</button></div>
+  <div class="row"><button id="attach" title="صورة أو فيديو">📎</button><input id="file" type="file" accept="image/*,video/*" hidden><input id="text" maxlength="1000" placeholder="اكتب رسالة"><button id="send">إرسال</button></div>
 </section>
 <div id="game" hidden><button id="close">ارجع للشات</button><iframe id="frame" title="Snake"></iframe></div>
 
@@ -217,7 +219,8 @@ function openChat(id, name, other) {
   $('msgs').textContent = '';
   listen();
   const stopB = db.doc('chats/' + id).onSnapshot(d => {
-    otherRead = d.data()?.read?.[other]?.toMillis() || 0; paintMsgs();
+    const read = d.data()?.read?.[other]?.toMillis() || 0;
+    if (read !== otherRead) { otherRead = read; paintMsgs(); }
     const typed = d.data()?.typing?.[other]?.toMillis() || 0;
     if (prevTyping !== null && typed && typed !== prevTyping) {
       typingUntil = Date.now() + 4000; paintOnline();
@@ -251,7 +254,9 @@ function paintMsgs() {
   lastSnap.forEach(d => {
     const m = d.data({ serverTimestamps: 'estimate' }), el = document.createElement('div');
     el.className = 'm' + (m.from === me ? ' me' : '') + (m.score ? ' score' : '');
-    el.dir = 'auto'; el.textContent = m.text; el.dataset.id = d.id;
+    el.dir = 'auto'; el.dataset.id = d.id;
+    if (m.url?.startsWith(`https://res.cloudinary.com/${CLOUD}/`)) el.append(mediaEl(d.id, m));
+    else el.textContent = m.text;
     if (m.at) {
       const time = document.createElement('small'), date = m.at.toDate();
       const today = date.toDateString() === new Date().toDateString();
@@ -307,9 +312,9 @@ function beat() {
 }
 setInterval(beat, 45000);
 document.addEventListener('visibilitychange', () => { beat(); markRead(); });
-function closeChat() { stopMsgs && stopMsgs(); stopMsgs = chatId = null; closeGame(); }
-const post = (id, text, score = false) => db.collection(`chats/${id}/messages`)
-  .add({ from: me, text, score, at: firebase.firestore.FieldValue.serverTimestamp() })
+function closeChat() { mediaEls.clear(); stopMsgs && stopMsgs(); stopMsgs = chatId = null; closeGame(); }
+const post = (id, text, score = false, extra = {}) => db.collection(`chats/${id}/messages`)
+  .add({ from: me, text, score, ...extra, at: firebase.firestore.FieldValue.serverTimestamp() })
   .catch(() => alert('الرسالة ماتبعتتش. ممكن يكون فيه حظر، أو مشكلة في الاتصال.'));
 
 function sendText() {
@@ -317,6 +322,53 @@ function sendText() {
   if (t && chatId) { post(chatId, t); $('text').value = ''; }
 }
 $('send').onclick = sendText;
+
+// الصور والفيديوهات بتترفع على Cloudinary، والرسالة بيتحفظ فيها الرابط بس
+const CLOUD = 'ghvukaht', PRESET = 'chat_upload';
+const mediaEls = new Map(); // عشان الفيديو مايقفش لما الرسايل تترسم من جديد
+function mediaEl(id, m) {
+  let el = mediaEls.get(id);
+  if (el) return el;
+  if (m.kind === 'video') {
+    el = document.createElement('video');
+    el.controls = true; el.preload = 'metadata'; el.playsInline = true; el.src = m.url + '#t=0.1';
+  } else {
+    el = document.createElement('img');
+    el.alt = 'صورة'; el.src = m.url;
+    el.onclick = () => window.open(m.url, '_blank', 'noopener');
+  }
+  mediaEls.set(id, el);
+  return el;
+}
+$('attach').onclick = () => {
+  if (blocked) return alert('مش هينفع تبعت وفيه حظر.');
+  $('file').click();
+};
+$('file').onchange = () => {
+  const file = $('file').files[0], id = chatId;
+  $('file').value = '';
+  if (!file || !id) return;
+  const kind = file.type.startsWith('video/') ? 'video' : file.type.startsWith('image/') ? 'image' : null;
+  if (!kind) return alert('ابعت صورة أو فيديو بس.');
+  const max = kind === 'video' ? 100 : 10;
+  if (file.size > max * 1024 * 1024) return alert(`الملف كبير، أقصى حجم ${max} ميجا.`);
+  const data = new FormData();
+  data.append('file', file);
+  data.append('upload_preset', PRESET);
+  const done = () => { $('attach').disabled = false; $('attach').textContent = '📎'; };
+  const failed = () => { done(); alert('الرفع فشل، جرّب تاني.'); };
+  const x = new XMLHttpRequest();
+  x.open('POST', `https://api.cloudinary.com/v1_1/${CLOUD}/${kind}/upload`);
+  x.upload.onprogress = e => { if (e.lengthComputable) $('attach').textContent = Math.round(e.loaded / e.total * 100) + '%'; };
+  x.onload = () => {
+    if (x.status !== 200) return failed();
+    done();
+    post(id, kind === 'video' ? '🎥 فيديو' : '📷 صورة', false, { url: JSON.parse(x.responseText).secure_url, kind });
+  };
+  x.onerror = failed;
+  $('attach').disabled = true; $('attach').textContent = '0%';
+  x.send(data);
+};
 // بعرّف الطرف التاني إني بكتب، مرة كل ثانيتين بالكتير
 let typedAt = 0;
 $('text').oninput = () => {
