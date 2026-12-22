@@ -83,8 +83,10 @@ $('signup').onclick = async () => {
   let u;
   try {
     u = (await auth.createUserWithEmailAndPassword($('email').value.trim(), $('pass').value)).user;
-    await db.doc('usernames/' + name).set({ uid: u.uid });
-    await db.doc('users/' + u.uid).set({ name });
+    const batch = db.batch();
+    batch.set(db.doc('usernames/' + name), { uid: u.uid });
+    batch.set(db.doc('users/' + u.uid), { name });
+    await batch.commit();
     signing = false; enter(u);
   } catch (e) {
     signing = false;
