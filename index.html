@@ -25,6 +25,7 @@ button{background:var(--main);color:#fff;border:0}
 #chats button{background:var(--card);color:var(--ink);text-align:start;padding:16px}
 .m{max-width:78%;padding:8px 12px;border-radius:14px;background:var(--card);align-self:flex-end;white-space:pre-wrap;overflow-wrap:anywhere}
 .m.me{align-self:flex-start;background:var(--mine)}
+.tick{margin-inline-start:8px;color:#6b7a6f}.tick.seen{color:#1683d8;font-weight:700}
 .m.score{border:2px solid var(--apple);font-weight:700}
 #game{position:fixed;inset:0;z-index:9;background:#000;display:flex;flex-direction:column}
 #game iframe{flex:1;border:0}
@@ -45,7 +46,7 @@ button{background:var(--main);color:#fff;border:0}
   <div id="chats"></div>
 </section>
 <section id="chat" hidden>
-  <header><button id="back">رجوع</button><b id="title"></b><button id="play" class="play">🐍 تحدي</button></header>
+  <header><button id="back">رجوع</button><b><span id="title"></span><small id="online" style="display:block;font-size:12px;font-weight:400"></small></b><button id="play" class="play">🐍 تحدي</button></header>
   <div class="row"><button id="block">حظر</button><button id="report" class="play">إبلاغ</button></div>
   <div id="msgs"></div>
   <div class="row"><input id="text" maxlength="1000" placeholder="اكتب رسالة"><button id="send">إرسال</button></div>
@@ -71,7 +72,7 @@ const show = id => ['auth','home','chat'].forEach(s => $(s).hidden = s !== id);
 if (!config) { document.body.textContent = 'ناقص إعدادات Firebase في الملف.'; throw new Error('no config'); }
 firebase.initializeApp(config);
 const auth = firebase.auth(), db = firebase.firestore();
-let otherId, blocked = false, me, myName, chatId, stopList, stopMsgs, timer, signing = false;
+let lastSnap, otherRead = 0, marked = null, otherId, blocked = false, me, myName, chatId, stopList, stopMsgs, timer, signing = false;
 const fail = e => alert(e.message);
 
 $('login').onclick = () => auth.signInWithEmailAndPassword($('email').value.trim(), $('pass').value).catch(fail);
@@ -104,7 +105,7 @@ async function enter(u) {
   me = u.uid;
   myName = (await db.doc('users/' + me).get()).data()?.name || '؟';
   $('me').textContent = myName;
-  show('home');
+  show('home'); beat();
   stopList && stopList();
   stopList = db.collection('chats').where('members', 'array-contains', me).onSnapshot(q => {
     $('chats').textContent = q.empty ? 'اكتب اسم صاحبك فوق وابدأ أول شات.' : '';
@@ -126,7 +127,7 @@ $('add').onclick = async () => {
     const found = await db.doc('usernames/' + name).get();
     if (!found.exists) return alert('مفيش مستخدم بالاسم ده.');
     const other = found.data().uid, members = [me, other].sort(), id = members.join('_');
-    await db.doc('chats/' + id).set({ members, names: { [me]: myName, [other]: name } });
+    await db.doc('chats/' + id).set({ members, names: { [me]: myName, [other]: name } }, { merge: true });
     $('find').value = '';
     openChat(id, name, other);
   } catch (e) { fail(e); }
@@ -136,17 +137,54 @@ function openChat(id, name, other) {
   closeChat();
   otherId = other; loadBlock();
   chatId = id; $('title').textContent = name; show('chat');
-  stopMsgs = db.collection(`chats/${id}/messages`).orderBy('at').limitToLast(100).onSnapshot(q => {
-    $('msgs').textContent = '';
-    q.forEach(d => {
-      const m = d.data(), el = document.createElement('div');
-      el.className = 'm' + (m.from === me ? ' me' : '') + (m.score ? ' score' : '');
-      el.dir = 'auto'; el.textContent = m.text;
-      $('msgs').append(el);
-    });
-    $('msgs').scrollTop = $('msgs').scrollHeight;
+  lastSnap = null; otherRead = 0; marked = null; $('online').textContent = '';
+  const stopA = db.collection(`chats/${id}/messages`).orderBy('at').limitToLast(100)
+    .onSnapshot({ includeMetadataChanges: true }, q => { lastSnap = q; paintMsgs(); markRead(); }, fail);
+  const stopB = db.doc('chats/' + id).onSnapshot(d => {
+    otherRead = d.data()?.read?.[other]?.toMillis() || 0; paintMsgs();
   }, fail);
+  let lastSeen = 0;
+  const paintOnline = () => $('online').textContent = Date.now() - lastSeen < 100000 ? 'متصل دلوقتي' : '';
+  const stopC = db.doc('users/' + other).onSnapshot(d => {
+    lastSeen = d.data()?.lastSeen?.toMillis() || 0; paintOnline();
+  }, () => { lastSeen = 0; paintOnline(); });
+  const tick = setInterval(paintOnline, 15000);
+  stopMsgs = () => { stopA(); stopB(); stopC(); clearInterval(tick); };
 }
+function paintMsgs() {
+  if (!lastSnap) return;
+  const box = $('msgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80 || !box.childElementCount;
+  box.textContent = '';
+  lastSnap.forEach(d => {
+    const m = d.data(), el = document.createElement('div');
+    el.className = 'm' + (m.from === me ? ' me' : '') + (m.score ? ' score' : '');
+    el.dir = 'auto'; el.textContent = m.text;
+    if (m.from === me) {
+      const t = document.createElement('small'), pending = d.metadata.hasPendingWrites;
+      const seen = !pending && m.at && otherRead >= m.at.toMillis();
+      t.className = 'tick' + (seen ? ' seen' : '');
+      t.textContent = pending ? '🕓' : seen ? '✓✓' : '✓';
+      el.append(t);
+    }
+    box.append(el);
+  });
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+// أعلّم إني شفت آخر رسالة من الطرف التاني
+function markRead() {
+  if (!chatId || !lastSnap || blocked || document.hidden || !$('game').hidden) return;
+  const last = lastSnap.docs.filter(d => d.data().from !== me).pop();
+  if (!last || last.id === marked) return;
+  marked = last.id;
+  db.doc('chats/' + chatId).update({ ['read.' + me]: firebase.firestore.FieldValue.serverTimestamp() })
+    .catch(() => { marked = null; });
+}
+function beat() {
+  if (me && !document.hidden) db.doc('users/' + me)
+    .update({ lastSeen: firebase.firestore.FieldValue.serverTimestamp() }).catch(() => {});
+}
+setInterval(beat, 45000);
+document.addEventListener('visibilitychange', () => { beat(); markRead(); });
 function closeChat() { stopMsgs && stopMsgs(); stopMsgs = chatId = null; closeGame(); }
 const post = (id, text, score = false) => db.collection(`chats/${id}/messages`)
   .add({ from: me, text, score, at: firebase.firestore.FieldValue.serverTimestamp() })
@@ -223,7 +261,7 @@ $('play').onclick = () => {
     post(id, `🐍 جبت ${d.getElementById('finalScore').textContent} في Snake، تقدر تكسرها؟`, true);
   }, 500);
 };
-function closeGame() { clearInterval(timer); $('game').hidden = true; $('frame').src = 'about:blank'; }
+function closeGame() { clearInterval(timer); $('game').hidden = true; $('frame').src = 'about:blank'; markRead(); }
 $('close').onclick = closeGame;
 </script>
 </body>
