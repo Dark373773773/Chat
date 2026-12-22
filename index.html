@@ -26,6 +26,10 @@ button{background:var(--main);color:#fff;border:0}
 #chats b,#chats small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #chats small{color:#6b7a6f}
 .m{max-width:78%;padding:8px 12px;border-radius:14px;background:var(--card);align-self:flex-end;white-space:pre-wrap;overflow-wrap:anywhere}
+.m.me{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#chats button{position:relative}
+#chats b{padding-inline-end:44px}
+.badge{position:absolute;top:12px;inset-inline-end:12px;background:var(--apple);color:#fff;border-radius:20px;padding:0 8px;font-size:13px}
 .older{align-self:center;flex-shrink:0;font-size:13px}
 .m.me{align-self:flex-start;background:var(--mine)}
 .time{margin-inline-start:8px;color:#6b7a6f;font-size:11px}
@@ -116,6 +120,15 @@ auth.onAuthStateChanged(u => {
   $('chats').textContent = ''; show('auth');
 });
 
+function paintBadge(r) {
+  const count = r.docs.filter(d => {
+    const m = d.data({ serverTimestamps: 'estimate' });
+    return m.from !== me && (m.at?.toMillis() || 0) > r.read;
+  }).length;
+  r.badge.hidden = !count;
+  r.badge.textContent = count >= 20 ? '+20' : count;
+}
+
 async function enter(u) {
   me = u.uid;
   myName = (await db.doc('users/' + me).get()).data()?.name || '؟';
@@ -134,18 +147,24 @@ async function enter(u) {
       let row = rows.get(d.id);
       if (!row) {
         const b = document.createElement('button'), title = document.createElement('b'), preview = document.createElement('small');
-        b.append(title, preview);
-        row = { b, title, preview, at: 0 };
+        const badge = document.createElement('span');
+        badge.className = 'badge'; badge.hidden = true;
+        b.append(title, preview, badge);
+        row = { b, title, preview, badge, at: 0, read: 0, docs: [] };
         rows.set(d.id, row);
         const r = row;
-        r.stop = db.collection(`chats/${d.id}/messages`).orderBy('at', 'desc').limit(1).onSnapshot(s => {
+        r.stop = db.collection(`chats/${d.id}/messages`).orderBy('at', 'desc').limit(20).onSnapshot(s => {
+          r.docs = s.docs;
           const m = s.docs[0]?.data({ serverTimestamps: 'estimate' });
           r.preview.textContent = m ? (m.from === me ? 'إنت: ' : '') + m.text : '';
           r.at = m?.at?.toMillis() || 0;
+          paintBadge(r);
           sort();
         }, () => {});
       }
       row.title.textContent = name;
+      row.read = d.data({ serverTimestamps: 'estimate' }).read?.[me]?.toMillis() || 0;
+      paintBadge(row);
       row.b.onclick = () => openChat(d.id, name, other);
     });
     rows.forEach((r, id) => {
@@ -232,6 +251,7 @@ function paintMsgs() {
       t.className = 'tick' + (seen ? ' seen' : '');
       t.textContent = pending ? '🕓' : seen ? '✓✓' : '✓';
       el.append(t);
+      onLongPress(el, d.ref);
     }
     box.append(el);
   });
@@ -240,6 +260,21 @@ function paintMsgs() {
     const same = [...box.querySelectorAll('.m')].find(e => e.dataset.id === anchor.dataset.id);
     if (same) box.scrollTop += same.getBoundingClientRect().top - top - offset;
   }
+}
+// ضغطة مطولة على رسالتي تمسحها من عند الطرفين
+let askedAt = 0;
+function onLongPress(el, ref) {
+  let hold;
+  const ask = () => {
+    clearTimeout(hold);
+    if (Date.now() - askedAt < 1000) return; // عشان السؤال مايظهرش مرتين
+    const yes = confirm('تمسح الرسالة دي من عند الطرفين؟');
+    askedAt = Date.now();
+    if (yes) ref.delete().catch(fail);
+  };
+  el.ontouchstart = () => { hold = setTimeout(ask, 600); };
+  el.ontouchend = el.ontouchmove = el.ontouchcancel = () => clearTimeout(hold);
+  el.oncontextmenu = e => { e.preventDefault(); ask(); };
 }
 // أعلّم إني شفت آخر رسالة من الطرف التاني
 function markRead() {
