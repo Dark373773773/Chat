@@ -40,12 +40,13 @@ button{background:var(--main);color:#fff;border:0}
   <button id="signup">حساب جديد</button>
 </section>
 <section id="home" hidden>
-  <header><b id="me"></b><button id="logout">خروج</button></header>
+  <header><b id="me"></b><button id="wipe" class="play">مسح الحساب</button><button id="logout">خروج</button></header>
   <div class="row"><input id="find" placeholder="اسم صاحبك" autocapitalize="off"><button id="add">ابدأ شات</button></div>
   <div id="chats"></div>
 </section>
 <section id="chat" hidden>
   <header><button id="back">رجوع</button><b id="title"></b><button id="play" class="play">🐍 تحدي</button></header>
+  <div class="row"><button id="block">حظر</button><button id="report" class="play">إبلاغ</button></div>
   <div id="msgs"></div>
   <div class="row"><input id="text" maxlength="1000" placeholder="اكتب رسالة"><button id="send">إرسال</button></div>
 </section>
@@ -70,7 +71,7 @@ const show = id => ['auth','home','chat'].forEach(s => $(s).hidden = s !== id);
 if (!config) { document.body.textContent = 'ناقص إعدادات Firebase في الملف.'; throw new Error('no config'); }
 firebase.initializeApp(config);
 const auth = firebase.auth(), db = firebase.firestore();
-let me, myName, chatId, stopList, stopMsgs, timer, signing = false;
+let otherId, blocked = false, me, myName, chatId, stopList, stopMsgs, timer, signing = false;
 const fail = e => alert(e.message);
 
 $('login').onclick = () => auth.signInWithEmailAndPassword($('email').value.trim(), $('pass').value).catch(fail);
@@ -112,7 +113,7 @@ async function enter(u) {
       const other = d.data().members.find(m => m !== me) || me;
       const name = d.data().names[other];
       b.textContent = name;
-      b.onclick = () => openChat(d.id, name);
+      b.onclick = () => openChat(d.id, name, other);
       $('chats').append(b);
     });
   }, fail);
@@ -127,12 +128,13 @@ $('add').onclick = async () => {
     const other = found.data().uid, members = [me, other].sort(), id = members.join('_');
     await db.doc('chats/' + id).set({ members, names: { [me]: myName, [other]: name } });
     $('find').value = '';
-    openChat(id, name);
+    openChat(id, name, other);
   } catch (e) { fail(e); }
 };
 
-function openChat(id, name) {
+function openChat(id, name, other) {
   closeChat();
+  otherId = other; loadBlock();
   chatId = id; $('title').textContent = name; show('chat');
   stopMsgs = db.collection(`chats/${id}/messages`).orderBy('at').limitToLast(100).onSnapshot(q => {
     $('msgs').textContent = '';
@@ -147,7 +149,8 @@ function openChat(id, name) {
 }
 function closeChat() { stopMsgs && stopMsgs(); stopMsgs = chatId = null; closeGame(); }
 const post = (id, text, score = false) => db.collection(`chats/${id}/messages`)
-  .add({ from: me, text, score, at: firebase.firestore.FieldValue.serverTimestamp() }).catch(fail);
+  .add({ from: me, text, score, at: firebase.firestore.FieldValue.serverTimestamp() })
+  .catch(() => alert('الرسالة ماتبعتتش. ممكن يكون فيه حظر، أو مشكلة في الاتصال.'));
 
 function sendText() {
   const t = $('text').value.trim();
@@ -156,6 +159,56 @@ function sendText() {
 $('send').onclick = sendText;
 $('text').onkeydown = e => { if (e.key === 'Enter') sendText(); };
 $('back').onclick = () => { closeChat(); show('home'); };
+
+// الحظر والإبلاغ
+const blockRef = other => db.doc(`users/${me}/blocked/${other}`);
+function paintBlock() { $('block').textContent = blocked ? 'إلغاء الحظر' : 'حظر'; }
+async function loadBlock() {
+  const other = otherId;
+  blocked = false; paintBlock();
+  try {
+    const d = await blockRef(other).get();
+    if (other === otherId) { blocked = d.exists; paintBlock(); }
+  } catch (e) { fail(e); }
+}
+$('block').onclick = async () => {
+  if (!blocked && !confirm('تحظر الشخص ده؟ مش هيقدر يبعتلك رسايل.')) return;
+  try {
+    await (blocked ? blockRef(otherId).delete() : blockRef(otherId).set({ on: true }));
+    blocked = !blocked; paintBlock();
+  } catch (e) { fail(e); }
+};
+$('report').onclick = async () => {
+  const reason = prompt('إيه المشكلة؟');
+  if (!reason || !reason.trim()) return;
+  try {
+    await db.collection('reports').add({ from: me, about: otherId, chatId, reason: reason.trim().slice(0, 500), at: firebase.firestore.FieldValue.serverTimestamp() });
+    alert('البلاغ اتبعت.');
+  } catch (e) { fail(e); }
+};
+
+// مسح الحساب: رسايلي، اسمي، وقايمة الحظر
+$('wipe').onclick = async () => {
+  const pass = prompt('المسح نهائي. اكتب كلمة السر للتأكيد:');
+  if (!pass) return;
+  const user = auth.currentUser;
+  try {
+    await user.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(user.email, pass));
+    stopList && stopList();
+    const chats = await db.collection('chats').where('members', 'array-contains', me).get();
+    for (const c of chats.docs) {
+      const mine = await c.ref.collection('messages').where('from', '==', me).get();
+      for (const m of mine.docs) await m.ref.delete();
+      await c.ref.update({ ['names.' + me]: 'حساب محذوف' });
+    }
+    const list = await db.collection(`users/${me}/blocked`).get();
+    for (const b of list.docs) await b.ref.delete();
+    await db.doc('usernames/' + myName).delete();
+    await db.doc('users/' + me).delete();
+    await user.delete();
+    alert('الحساب اتمسح.');
+  } catch (e) { fail(e); }
+};
 
 // التحدي: اللعبة في نفس الفولدر، وبنقرا السكور لما الجولة تخلص
 $('play').onclick = () => {
