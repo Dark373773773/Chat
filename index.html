@@ -25,6 +25,7 @@ button{background:var(--main);color:#fff;border:0}
 #chats button{background:var(--card);color:var(--ink);text-align:start;padding:16px}
 .m{max-width:78%;padding:8px 12px;border-radius:14px;background:var(--card);align-self:flex-end;white-space:pre-wrap;overflow-wrap:anywhere}
 .m.me{align-self:flex-start;background:var(--mine)}
+.time{margin-inline-start:8px;color:#6b7a6f;font-size:11px}
 .tick{margin-inline-start:8px;color:#6b7a6f}.tick.seen{color:#1683d8;font-weight:700}
 .m.score{border:2px solid var(--apple);font-weight:700}
 #game{position:fixed;inset:0;z-index:9;background:#000;display:flex;flex-direction:column}
@@ -39,6 +40,7 @@ button{background:var(--main);color:#fff;border:0}
   <input id="pass" type="password" placeholder="كلمة السر (6 حروف على الأقل)" dir="auto">
   <button id="login">دخول</button>
   <button id="signup">حساب جديد</button>
+  <button id="forgot">نسيت كلمة السر</button>
 </section>
 <section id="home" hidden>
   <header><b id="me"></b><button id="wipe" class="play">مسح الحساب</button><button id="logout">خروج</button></header>
@@ -76,6 +78,14 @@ let lastSnap, otherRead = 0, marked = null, otherId, blocked = false, blockKnown
 const fail = e => alert(e.message);
 
 $('login').onclick = () => auth.signInWithEmailAndPassword($('email').value.trim(), $('pass').value).catch(fail);
+$('forgot').onclick = () => {
+  const email = $('email').value.trim();
+  if (!email) return alert('اكتب الإيميل الأول.');
+  auth.languageCode = 'ar';
+  auth.sendPasswordResetEmail(email)
+    .then(() => alert('لو الإيميل مسجل، هيوصلك رابط لتغيير كلمة السر. بص كمان في الـSpam.'))
+    .catch(fail);
+};
 $('signup').onclick = async () => {
   const name = $('user').value.trim().toLowerCase();
   if (!/^[a-z0-9_]{3,20}$/.test(name)) return alert('الاسم من 3 لـ 20 حرف إنجليزي أو أرقام أو _');
@@ -158,9 +168,18 @@ function paintMsgs() {
   const box = $('msgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80 || !box.childElementCount;
   box.textContent = '';
   lastSnap.forEach(d => {
-    const m = d.data(), el = document.createElement('div');
+    const m = d.data({ serverTimestamps: 'estimate' }), el = document.createElement('div');
     el.className = 'm' + (m.from === me ? ' me' : '') + (m.score ? ' score' : '');
     el.dir = 'auto'; el.textContent = m.text;
+    if (m.at) {
+      const time = document.createElement('small'), date = m.at.toDate();
+      const today = date.toDateString() === new Date().toDateString();
+      time.className = 'time';
+      time.textContent = date.toLocaleString('ar-EG', today
+        ? { hour: 'numeric', minute: '2-digit' }
+        : { day: 'numeric', month: 'numeric', hour: 'numeric', minute: '2-digit' });
+      el.append(time);
+    }
     if (m.from === me) {
       const t = document.createElement('small'), pending = d.metadata.hasPendingWrites;
       const seen = !pending && m.at && otherRead >= m.at.toMillis();
